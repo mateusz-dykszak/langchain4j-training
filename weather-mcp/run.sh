@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Quietly package, then run the weather MCP stdio server.
-# stdout is the JSON-RPC protocol — all other output goes to stderr or log/.
+# Quietly package, then run the weather MCP server.
+# It listens on http://localhost:8081/mcp until stopped; logs go to stderr and log/.
 
 set -euo pipefail
 

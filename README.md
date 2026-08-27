@@ -8,11 +8,10 @@ LangChain4j code lives in `src/main/java/pl/dykszak/ai/agent/Service.java`. That
 
 - **Java 26** (SDKMAN `java` / `JAVA_HOME` is fine; `./mvnw.sh` and `./run.sh` set this up)
 - An **OpenAI API key**
-- An **OpenWeatherMap API key**, for the weather tool
 
 ## Configuration
 
-The app reads `OPENAI_API_KEY` and `OPENWEATHER_API_KEY` from the environment. `./run.sh` loads them from a dotenv file, first match wins:
+The app reads `OPENAI_API_KEY` from the environment. `./run.sh` loads it from a dotenv file, first match wins:
 
 1. `.env` in this directory
 2. `../.env` (parent folder)
@@ -21,10 +20,9 @@ Example `.env`:
 
 ```
 OPENAI_API_KEY=sk-...
-OPENWEATHER_API_KEY=...
 ```
 
-`OPENWEATHER_API_KEY` is a free key from [openweathermap.org](https://home.openweathermap.org/api_keys). On this branch it **is** sent to the model: the MCP server asks for it as an ordinary tool argument, so `Service` puts it in the system message and the model passes it along. Use a throwaway key.
+The weather tools need no key of their own: the local MCP server calls open-meteo, which is keyless.
 
 `.env` is gitignored. If neither file exists, export the variable yourself before running.
 
@@ -41,6 +39,8 @@ ERROR: OPENAI_API_KEY environment variable is not set.
 ```bash
 ./run.sh
 ```
+
+Weather questions need the MCP server up in another terminal — see [Weather](#weather).
 
 One-shot message (no prompt loop):
 
@@ -60,17 +60,23 @@ Logs go to `log/app.log`, not the terminal.
 
 ## Weather
 
-`WeatherTools` answers a weather question in two steps:
+`WeatherTools` answers a weather question in two steps, and neither of them is a method here:
 
 | Tool | Comes from | Goes to | Key needed |
 | --- | --- | --- | --- |
-| `findCoordinates` | a `@Tool` method | open-meteo geocoding, over plain HTTP | no |
-| `getweatherdata` | the MCP server itself | the hosted [`open-weather` MCP server](https://www.open-mcp.org/servers/open-weather), over streamable HTTP | yes |
+| `findCoordinates` | the local `weather-mcp` server | open-meteo geocoding | no |
+| `getWeather` | the local `weather-mcp` server | open-meteo forecast | no |
 
-Only the first is written as a method. The second is the MCP server's own tool: `WeatherTools.weatherToolProvider()` hands it to `AiServices`, which lists and calls it like any other.
+Both are the MCP server's own tools: `WeatherTools.weatherToolProvider()` hands them to `AiServices`, which lists and calls them like any other.
 
-This branch (`training_mcp_test`) passes the MCP tools through untouched, and logs every tool offered, every call and every result in full, so you can see exactly what the model is given. `training_mcp` is the same thing with the key kept out of the schema.
+The server is the separate Maven project in `weather-mcp/`. Start it once, in its own terminal, and leave it running:
 
-The MCP server wraps OpenWeatherMap, which is why a key appears here and did not before — the old direct call used open-meteo, which is keyless. There is nothing to install: the server is hosted, so no local process is started.
+```bash
+./weather-mcp/run.sh
+```
 
-Its one tool takes a latitude and longitude, hence the geocoding step, and returns **current conditions only** — no forecast — with temperatures in **Kelvin**.
+It serves JSON-RPC on `http://localhost:8081/mcp`, and `StreamableHttpMcpTransport` connects to it — the same client code as for a hosted server, with a local URL.
+
+Both tools reach open-meteo, which is keyless, so no credentials travel through the model. `getWeather` returns current conditions **and** a daily forecast, in **Celsius**.
+
+The MCP tools are passed through untouched. Two sibling branches vary that against the hosted `open-weather` server they replaced: `training_mcp_with_logs` adds full logging of every tool offered, every call and every result, and `training_mcp_secure` keeps an API key out of the tool schema.

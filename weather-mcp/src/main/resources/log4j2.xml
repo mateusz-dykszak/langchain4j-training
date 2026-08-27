@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Configuration status="WARN">
-    <!-- stdout is the MCP JSON-RPC stream. Log only to a file and stderr. -->
+    <!-- Log to a file and stderr, so the terminal stays readable. -->
     <Appenders>
         <RollingFile name="File"
                      fileName="${sys:weather.mcp.home:-.}/log/app.log"
