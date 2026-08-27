@@ -8,9 +8,9 @@ A terminal chat that reads a line, sends it to a LangChain4j service, and prints
 
 Keep it that way:
 
-- **AI lives in one class.** `Main` owns the chat loop, the model, and the nested `Assistant` interface. When the simple `AiServices` chatbot is replaced with something agentic, that replacement still belongs in `Main` (nested types are fine). Do not add `*Factory` classes, an `ApplicationContext`, or injected services.
-- **`Chat` is the terminal.** Keep `pl.dykszak.ai.io.Chat` as the helper that reads input and prints both replies and log lines above the prompt. Do not switch to `System.out` / `System.err` for user-visible output — that fights JLine.
-- **No DI, no extra layers.** Construct what you need in `Main`. New types only when the user asks, or when a piece is clearly not AI orchestration (for example another I/O helper).
+- **AI lives in `pl.dykszak.ai.agent`.** Trainees edit `Service`. It owns the nested `Assistant` interface and how the service is built. `AbstractAgent` holds the shared model, chat memory, and model listener as `protected` members for implementations; it reads `OPENAI_API_KEY` itself. When the simple `AiServices` chatbot is replaced with something agentic, that replacement still belongs in `Service` (or another `AbstractAgent` subclass). Do not add `*Factory` classes, an `ApplicationContext`, or injected services.
+- **`Main` and `Chat` are glue.** `Main` is the terminal loop (`/exit`, `/clear`, error fallback, printing the reply). It checks that `OPENAI_API_KEY` is set, then constructs `new Service()`. Do not put LangChain4j types there. Keep `pl.dykszak.ai.io.Chat` as the helper that reads input and prints both replies and log lines above the prompt. Do not switch to `System.out` / `System.err` for user-visible output — that fights JLine.
+- **No DI, no extra layers.** Construct the assistant in `Service` using `model` and `chatMemory` from `AbstractAgent`. New types only when the user asks, or when a piece is clearly not AI orchestration.
 
 ## Project root
 
@@ -24,19 +24,22 @@ LangChain4j sources live at `/home/mad/workspace/langchain4j` (not linked into t
 
 ```
 src/main/java/pl/dykszak/ai/
-├── Main.java          # entry, chat loop, model, Assistant AI service
-└── io/Chat.java       # JLine terminal: read lines, print replies and log lines
+├── Main.java                 # entry and chat loop — glue only
+├── agent/
+│   ├── AbstractAgent.java    # shared model, memory, listener (protected for subclasses)
+│   └── Service.java          # Assistant AiServices implementation (edit this)
+└── io/Chat.java              # JLine terminal: read lines, print replies and log lines
 src/main/resources/log4j2.xml
-run.sh                 # load .env, optional -b build, run target/chat.jar
-mvnw.sh                # Maven wrapper with JAVA_HOME/PATH for non-interactive shells
+run.sh                        # load .env, optional -b build, run target/chat.jar
+mvnw.sh                       # Maven wrapper with JAVA_HOME/PATH for non-interactive shells
 ```
 
 `Main.processUserMessage` is the only request path:
 
 1. Ignore blank input.
 2. `/exit` prints goodbye and stops.
-3. `/clear` clears chat memory and the screen.
-4. Anything else goes to `assistant.chat(...)`; the return value is printed with `chat.printMessage`.
+3. `/clear` calls `agent.clear()` and clears the screen.
+4. Anything else goes to `agent.chat(...)`; the return value is printed with `chat.printMessage`.
 
 CLI args, if present, are joined into one message and processed without starting the interactive loop.
 
@@ -50,7 +53,7 @@ Use `Chat` for everything the user should see:
 | `chat.printInfo(...)` | Status lines (`Chat started`, `Chat cleared`) |
 | `Chat.print` / `Chat.printRaw` / `Chat.printShortened` / `Chat.printFirstLine` / `Chat.printJoined` | Log-style lines above the prompt (model requests, tool results, agent names) |
 
-`ChatLoggingListener` in `Main` is the pattern: model traffic is shortened onto the terminal via `Chat.printShortened`, while Log4j writes the full record to `log/app.log`.
+`ChatLoggingListener` in `AbstractAgent` is the pattern: model traffic is shortened onto the terminal via `Chat.printShortened`, while Log4j writes the full record to `log/app.log`.
 
 Do **not** add a Log4j Console appender. It will interleave with JLine's prompt.
 
@@ -85,7 +88,7 @@ Until `./test.sh` exists, use `timeout 600 ./mvnw.sh -q test -Dtest='*Test'`.
 ## Models and dependencies
 
 - LangChain4j **1.18.0** (`langchain4j`, `langchain4j-open-ai`, `langchain4j-agentic` already on the classpath).
-- Chat model: OpenAI `gpt-5.4-mini` via `OPENAI_API_KEY`.
+- Chat model: OpenAI `gpt-5.4-nano` via `OPENAI_API_KEY`.
 - `langchain4j-agentic` is present so an agentic replacement can be written without a POM change. Do not pull in `langchain4j-agentic-patterns` or the agentic app's custom activation/scope stack unless the user asks.
 
 ## Javadoc
@@ -101,4 +104,4 @@ New doc comments (and substantial rewrites) are Markdown doc comments (JEP 467, 
 
 - Do not add README or other markdown the user did not ask for. This file is the exception.
 - Do not expand into REST, PicoCLI, reports, tools registries, or memory stores unless asked.
-- Match existing code: Lombok `@Slf4j`, virtual threads for `chat::read`, nested types in `Main` for AI surfaces.
+- Match existing code: Lombok `@Slf4j` on glue, virtual threads for `chat::read`, nested types in `Service` for the assistant.
