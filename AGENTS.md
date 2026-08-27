@@ -30,7 +30,7 @@ src/main/java/pl/dykszak/ai/
 │   └── Service.java          # Assistant AiServices implementation (edit this)
 └── io/Chat.java              # JLine terminal: read lines, print replies and log lines
 src/main/resources/log4j2.xml
-run.sh                        # load .env, optional -b build, run target/chat.jar
+run.sh                        # quiet package, load .env, run target/chat.jar
 mvnw.sh                       # Maven wrapper with JAVA_HOME/PATH for non-interactive shells
 ```
 
@@ -68,13 +68,14 @@ timeout 600 ./mvnw.sh -q package -DskipTests   # produces target/chat.jar
 timeout 600 ./mvnw.sh -q compile
 ```
 
-Run the app with `./run.sh` (loads `.env` then `../.env` for `OPENAI_API_KEY`):
+Run the app with `./run.sh` (always packages quietly, loads `.env` then `../.env` for `OPENAI_API_KEY`):
 
 ```bash
-./run.sh -b              # build and start the interactive chat
-./run.sh                 # run the existing jar
-./run.sh -b "hello"      # one-shot message, then exit
+./run.sh                 # build and start the interactive chat
+./run.sh "hello"         # one-shot message, then exit
 ```
+
+Maven output is written to `log/build.log` and printed only if the build fails.
 
 Do not source `.env` for compile-only runs. The jar needs `OPENAI_API_KEY` at runtime; `run.sh` already exports it.
 

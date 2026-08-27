@@ -32,13 +32,7 @@ ERROR: OPENAI_API_KEY environment variable is not set.
 
 ## Run
 
-Interactive chat (build the jar, then start):
-
-```bash
-./run.sh -b
-```
-
-If `target/chat.jar` already exists:
+`./run.sh` always packages first (Maven `-q`, output in `log/build.log`) and then starts the chat:
 
 ```bash
 ./run.sh
@@ -47,7 +41,7 @@ If `target/chat.jar` already exists:
 One-shot message (no prompt loop):
 
 ```bash
-./run.sh -b "What is LangChain4j?"
+./run.sh "What is LangChain4j?"
 ```
 
 In the chat:
