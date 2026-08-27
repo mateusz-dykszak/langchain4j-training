@@ -1,22 +1,48 @@
 package pl.dykszak.ai.tools;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.invocation.InvocationContext;
+import dev.langchain4j.mcp.McpToolProvider;
+import dev.langchain4j.mcp.client.DefaultMcpClient;
+import dev.langchain4j.mcp.client.McpClient;
+import dev.langchain4j.mcp.client.transport.http.StreamableHttpMcpTransport;
+import dev.langchain4j.service.tool.ToolExecutionResult;
+import dev.langchain4j.service.tool.ToolExecutor;
+import dev.langchain4j.service.tool.ToolProvider;
 import lombok.extern.slf4j.Slf4j;
+import pl.dykszak.ai.io.Chat;
 import pl.dykszak.ai.utils.Http;
 import pl.dykszak.ai.utils.HttpClient;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Tool for checking weather for a given location.
- */
+/// Weather tools in two halves.
+///
+/// `findCoordinates` is an ordinary [Tool]: it calls open-meteo's geocoding API over
+/// `Http` and needs no key. The weather itself is not a method here —
+/// [#weatherToolProvider()] hands the hosted `open-weather` MCP server's tools straight
+/// to `AiServices`, which lists and calls them like any other.
+///
+/// Nothing is rewritten on the way through. The server asks the model for the
+/// OpenWeatherMap `appid` like any other argument, so the key is in the system message,
+/// in every model request, and in the log. Everything the model is offered and every
+/// call it makes is printed in full, which is the point of this branch.
 @Slf4j
 public class WeatherTools {
 
+    private static final String MCP_URL = "https://mcp.open-mcp.org/api/server/open-weather@latest/mcp";
+    private static final String GEOCODING_URL =
+            "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=1&language=en&format=json";
+
+    private final ObjectMapper mapper = new ObjectMapper();
     private final Http http;
 
     public WeatherTools() {
@@ -27,80 +53,101 @@ public class WeatherTools {
         this.http = http;
     }
 
-    /**
-     * Checks the weather for a given location.
-     *
-     * @param location The location to check the weather for (e.g., 'Warsaw', 'London, UK')
-     * @return A description of the weather in the given location
-     */
-    @Tool(name = "getWeatherAndForecast", value = "Check the weather and forecast for a given location and return it as a JSON object.")
-    public String getWeatherAndForecast(@P("The location to check the weather and forecast for (e.g., 'Warsaw', 'London, UK')") String location) {
-        log.debug("Checking weather and forecast for location: {}", location);
+    /// Resolves a place name to the coordinates the MCP weather tool needs.
+    ///
+    /// @param location the place the user named
+    /// @return JSON with `name`, `country`, `latitude` and `longitude`, or an `error`
+    @Tool(name = "findCoordinates", value = "Find the latitude and longitude of a place, as a JSON object. Call this before asking for the weather.")
+    public String findCoordinates(@P("The place to locate (e.g., 'Warsaw', 'London, UK')") String location) {
+        log.debug("Looking up coordinates for location: {}", location);
+        Chat.printShortened("weather", "findCoordinates", location);
         try {
-            // 1. Geocoding: Get coordinates for the location
-            String geocodingUrl = "https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(location, StandardCharsets.UTF_8) + "&count=1&language=en&format=json";
-            Http.Response<String> geocodingResponseWrapper = http.get(geocodingUrl);
-            if (geocodingResponseWrapper == null || geocodingResponseWrapper.body() == null) {
-                return "{\"error\": \"Failed to contact geocoding service\"}";
+            String url = GEOCODING_URL.formatted(URLEncoder.encode(location, StandardCharsets.UTF_8));
+            Http.Response<String> response = http.get(url);
+            if (response == null || response.body() == null || response.code() != 200) {
+                return error("Failed to contact the geocoding service");
             }
-            String geocodingJsonResponse = geocodingResponseWrapper.body();
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            Map<String, Object> geocodingResponse = mapper.readValue(geocodingJsonResponse, Map.class);
-            
-            if (geocodingResponse == null || !geocodingResponse.containsKey("results")) {
-                return "{\"error\": \"Location not found\"}";
-            }
-            
-            List<Map<String, Object>> results = (List<Map<String, Object>>) geocodingResponse.get("results");
-            if (results == null || results.isEmpty()) {
-                return "{\"error\": \"Location not found\"}";
-            }
-            
-            Map<String, Object> firstResult = results.get(0);
-            double lat = ((Number) firstResult.get("latitude")).doubleValue();
-            double lon = ((Number) firstResult.get("longitude")).doubleValue();
-            String name = (String) firstResult.get("name");
-            String country = (String) firstResult.get("country");
 
-            // 2. Weather: Get current weather and forecast for the coordinates
-            String weatherUrl = String.format("https://api.open-meteo.com/v1/forecast?latitude=%f&longitude=%f&current_weather=true&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto", lat, lon);
-            Http.Response<String> weatherResponseWrapper = http.get(weatherUrl);
-            if (weatherResponseWrapper == null || weatherResponseWrapper.body() == null || weatherResponseWrapper.code() != 200) {
-                return "{\"error\": \"Failed to contact weather service\"}";
+            Map<String, Object> body = mapper.readValue(response.body(), Map.class);
+            List<Map<String, Object>> results = (List<Map<String, Object>>) body.get("results");
+            if (results == null || results.isEmpty()) {
+                return error("Location not found");
             }
-            String weatherJsonResponse = weatherResponseWrapper.body();
-            Map<String, Object> weatherResponse = mapper.readValue(weatherJsonResponse, Map.class);
-            
-            if (weatherResponse == null || !weatherResponse.containsKey("current_weather")) {
-                return "{\"error\": \"Weather data not found\"}";
-            }
-            
-            weatherResponse.put("location", Map.of("name", name, "country", country));
-            
-            return mapper.writeValueAsString(weatherResponse);
-            
+
+            Map<String, Object> first = results.getFirst();
+            Map<String, Object> place = new LinkedHashMap<>();
+            place.put("name", first.get("name"));
+            place.put("country", first.get("country"));
+            place.put("latitude", first.get("latitude"));
+            place.put("longitude", first.get("longitude"));
+            return mapper.writeValueAsString(place);
+
         } catch (Exception e) {
-            log.error("Error checking weather and forecast for location: {}", location, e);
-            return "{\"error\": \"Unexpected error occurred\"}";
+            log.error("Error looking up coordinates for location: {}", location, e);
+            return error("Unexpected error occurred");
         }
     }
 
-    private String getWeatherDescription(int code) {
-        return switch (code) {
-            case 0 -> "clear sky";
-            case 1, 2, 3 -> "mainly clear, partly cloudy, or overcast";
-            case 45, 48 -> "fog and depositing rime fog";
-            case 51, 53, 55 -> "drizzle: light, moderate, or dense intensity";
-            case 56, 57 -> "freezing drizzle: light or dense intensity";
-            case 61, 63, 65 -> "rain: slight, moderate, or heavy intensity";
-            case 66, 67 -> "freezing rain: light or heavy intensity";
-            case 71, 73, 75 -> "snow fall: slight, moderate, or heavy intensity";
-            case 77 -> "snow grains";
-            case 80, 81, 82 -> "rain showers: slight, moderate, or violent";
-            case 85, 86 -> "snow showers slight or heavy";
-            case 95 -> "thunderstorm: slight or moderate";
-            case 96, 99 -> "thunderstorm with slight or heavy hail";
-            default -> "nice";
+    /// The weather half: the MCP server's tools, handed to `AiServices` as they are.
+    ///
+    /// @return a provider exposing every tool the MCP server offers
+    public ToolProvider weatherToolProvider() {
+        McpClient mcpClient = DefaultMcpClient.builder()
+                .key("open-weather")
+                .transport(StreamableHttpMcpTransport.builder()
+                        .url(MCP_URL)
+                        .timeout(Duration.ofSeconds(30))
+                        .logRequests(true)
+                        .logResponses(true)
+                        .build())
+                .build();
+
+        mcpClient.listTools().forEach(tool -> {
+            log.info("MCP tool offered to the model: {}", tool.toJson());
+            Chat.print("mcp", "offered to the model", tool.toJson());
+        });
+
+        return McpToolProvider.builder()
+                .mcpClients(mcpClient)
+                .toolWrapper(WeatherTools::logToolUsage)
+                .build();
+    }
+
+    /// Wraps the MCP executor to print each call and its result in full.
+    ///
+    /// @param delegate the executor created by [McpToolProvider]
+    /// @return the same executor, logged on the way in and out
+    private static ToolExecutor logToolUsage(ToolExecutor delegate) {
+        return new ToolExecutor() {
+            @Override
+            public String execute(ToolExecutionRequest request, Object memoryId) {
+                logRequest(request);
+                String result = delegate.execute(request, memoryId);
+                logResponse(result);
+                return result;
+            }
+
+            @Override
+            public ToolExecutionResult executeWithContext(ToolExecutionRequest request, InvocationContext context) {
+                logRequest(request);
+                ToolExecutionResult result = delegate.executeWithContext(request, context);
+                logResponse(result.resultText());
+                return result;
+            }
         };
+    }
+
+    private static void logRequest(ToolExecutionRequest request) {
+        log.info("MCP tool request: {} {}", request.name(), request.arguments());
+        Chat.print("mcp", "request " + request.name(), request.arguments());
+    }
+
+    private static void logResponse(String result) {
+        log.info("MCP tool response: {}", result);
+        Chat.print("mcp", "response", result);
+    }
+
+    private String error(String message) {
+        return "{\"error\": \"" + message + "\"}";
     }
 }

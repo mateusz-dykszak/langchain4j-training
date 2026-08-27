@@ -27,7 +27,7 @@ src/main/java/pl/dykszak/ai/
 ├── Main.java                 # entry and chat loop — glue only
 ├── agent/
 │   ├── AbstractAgent.java    # shared model, memory, listener (protected for subclasses)
-│   └── Service.java          # Assistant AiServices implementation (edit this)
+│   └── Service.java          # Assistant AiServices implementation + weather MCP client (edit this)
 └── io/Chat.java              # JLine terminal: read lines, print replies and log lines
 src/main/resources/log4j2.xml
 run.sh                        # quiet package, load .env, run target/chat.jar
@@ -91,8 +91,11 @@ Until `./test.sh` exists, use `timeout 600 ./mvnw.sh -q test -Dtest='*Test'`.
 
 ## Models and dependencies
 
-- LangChain4j **1.18.0** (`langchain4j`, `langchain4j-open-ai`, `langchain4j-agentic` already on the classpath).
+- LangChain4j **1.18.0** (`langchain4j`, `langchain4j-open-ai`, `langchain4j-agentic`, `langchain4j-mcp` already on the classpath).
 - Chat model: OpenAI `gpt-5.4-nano` via `OPENAI_API_KEY`.
+- **This is the `training_mcp_test` branch: the deliberately naive version, kept for comparison with `training_mcp`.** Nothing is rewritten between the MCP server and the model.
+- `WeatherTools` is two halves. `findCoordinates` is an ordinary `@Tool` calling open-meteo's keyless geocoding API over `Http`. There is no weather method: `weatherToolProvider()` returns an `McpToolProvider` over a `DefaultMcpClient` (`StreamableHttpMcpTransport`) to the hosted `open-weather` server, and `AiServices` lists and calls that server's tools itself. `Service` wires both — `.tools(weatherTools)` and `.toolProvider(weatherTools.weatherToolProvider())`.
+- The server asks the model for the OpenWeatherMap `appid` as an ordinary required argument, so `Service` puts the key in the system message and the model passes it on. The key therefore reaches OpenAI on every request and `log/app.log`. `toolWrapper` here does nothing but log; every tool offered, every call, and every result is printed in full so the traffic is visible.
 - `langchain4j-agentic` is present so an agentic replacement can be written without a POM change. Do not pull in `langchain4j-agentic-patterns` or the agentic app's custom activation/scope stack unless the user asks.
 
 ## Javadoc
