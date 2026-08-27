@@ -32,6 +32,7 @@ src/main/java/pl/dykszak/ai/
 src/main/resources/log4j2.xml
 run.sh                        # quiet package, load .env, run target/chat.jar
 mvnw.sh                       # Maven wrapper with JAVA_HOME/PATH for non-interactive shells
+weather-mcp/                  # separate Maven stdio MCP server (own pom, run.sh)
 ```
 
 `Main.processUserMessage` is the only request path:
@@ -76,6 +77,8 @@ Run the app with `./run.sh` (always packages quietly, loads `.env` then `../.env
 ```
 
 Maven output is written to `log/build.log` and printed only if the build fails.
+
+The weather MCP stdio server is a separate Maven project (not a module of this POM). Build and start it with `./weather-mcp/run.sh`. stdout is the JSON-RPC protocol — do not print there.
 
 Do not source `.env` for compile-only runs. The jar needs `OPENAI_API_KEY` at runtime; `run.sh` already exports it.
 

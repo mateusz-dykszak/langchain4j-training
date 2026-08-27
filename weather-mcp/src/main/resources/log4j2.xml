@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+    <!-- stdout is the MCP JSON-RPC stream. Log only to a file and stderr. -->
+    <Appenders>
+        <RollingFile name="File"
+                     fileName="${sys:weather.mcp.home:-.}/log/app.log"
+                     filePattern="${sys:weather.mcp.home:-.}/log/app-%d{yyyy-MM-dd}-%i.log">
+            <PatternLayout pattern="%d{HH:mm:ss.SSS} [%t] %-5level %logger{36}:%L - %msg%n"/>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="1 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="10"/>
+        </RollingFile>
+        <Console name="Stderr" target="SYSTEM_ERR">
+            <PatternLayout pattern="%d{HH:mm:ss.SSS} [%t] %-5level %logger{36} - %msg%n"/>
+        </Console>
+    </Appenders>
+    <Loggers>
+        <Logger name="pl.dykszak.ai" level="info" additivity="false">
+            <AppenderRef ref="File"/>
+            <AppenderRef ref="Stderr"/>
+        </Logger>
+        <Root level="WARN">
+            <AppenderRef ref="File"/>
+            <AppenderRef ref="Stderr"/>
+        </Root>
+    </Loggers>
+</Configuration>
