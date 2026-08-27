@@ -1,0 +1,104 @@
+# AGENTS.md
+
+Guidance for agents working in this repository. This project is a small LangChain4j training sandbox, not the full agentic app.
+
+## What this project is
+
+A terminal chat that reads a line, sends it to a LangChain4j service, and prints the reply. It was distilled from `/home/mad/workspace/aidevs/agentic` so later work can grow into an agentic solution **without** that project's factory hierarchy, scope keys, or dependency injection.
+
+Keep it that way:
+
+- **AI lives in one class.** `Main` owns the chat loop, the model, and the nested `Assistant` interface. When the simple `AiServices` chatbot is replaced with something agentic, that replacement still belongs in `Main` (nested types are fine). Do not add `*Factory` classes, an `ApplicationContext`, or injected services.
+- **`Chat` is the terminal.** Keep `pl.dykszak.ai.io.Chat` as the helper that reads input and prints both replies and log lines above the prompt. Do not switch to `System.out` / `System.err` for user-visible output — that fights JLine.
+- **No DI, no extra layers.** Construct what you need in `Main`. New types only when the user asks, or when a piece is clearly not AI orchestration (for example another I/O helper).
+
+## Project root
+
+Root is `/home/mad/workspace/aidevs/langchain4j-training`. Stay inside it.
+
+The original agentic app is a sibling at `/home/mad/workspace/aidevs/agentic`. `Chat` was copied from there. Look at that repo only as a reference for LangChain4j / JLine behaviour — do not copy its agent factories, `P2PPlanner` wiring, or scope-key machinery into this project.
+
+LangChain4j sources live at `/home/mad/workspace/langchain4j` (not linked into this repo). Use that tree when you need framework internals.
+
+## Layout
+
+```
+src/main/java/pl/dykszak/ai/
+├── Main.java          # entry, chat loop, model, Assistant AI service
+└── io/Chat.java       # JLine terminal: read lines, print replies and log lines
+src/main/resources/log4j2.xml
+run.sh                 # load .env, optional -b build, run target/chat.jar
+mvnw.sh                # Maven wrapper with JAVA_HOME/PATH for non-interactive shells
+```
+
+`Main.processUserMessage` is the only request path:
+
+1. Ignore blank input.
+2. `/exit` prints goodbye and stops.
+3. `/clear` clears chat memory and the screen.
+4. Anything else goes to `assistant.chat(...)`; the return value is printed with `chat.printMessage`.
+
+CLI args, if present, are joined into one message and processed without starting the interactive loop.
+
+## Chat helper
+
+Use `Chat` for everything the user should see:
+
+| Method | Use for |
+| --- | --- |
+| `chat.printMessage(...)` | The assistant's reply (bright) |
+| `chat.printInfo(...)` | Status lines (`Chat started`, `Chat cleared`) |
+| `Chat.print` / `Chat.printRaw` / `Chat.printShortened` / `Chat.printFirstLine` / `Chat.printJoined` | Log-style lines above the prompt (model requests, tool results, agent names) |
+
+`ChatLoggingListener` in `Main` is the pattern: model traffic is shortened onto the terminal via `Chat.printShortened`, while Log4j writes the full record to `log/app.log`.
+
+Do **not** add a Log4j Console appender. It will interleave with JLine's prompt.
+
+## Commands
+
+Java 26, Maven 3.9.x via `./mvnw.sh`. `mvn`/`java` come from SDKMAN and are missing in non-interactive shells unless you use `./mvnw.sh` or `./run.sh`.
+
+Always wrap Maven in `timeout`:
+
+```bash
+timeout 600 ./mvnw.sh -q package -DskipTests   # produces target/chat.jar
+timeout 600 ./mvnw.sh -q compile
+```
+
+Run the app with `./run.sh` (loads `.env` then `../.env` for `OPENAI_API_KEY`):
+
+```bash
+./run.sh -b              # build and start the interactive chat
+./run.sh                 # run the existing jar
+./run.sh -b "hello"      # one-shot message, then exit
+```
+
+Do not source `.env` for compile-only runs. The jar needs `OPENAI_API_KEY` at runtime; `run.sh` already exports it.
+
+There is no `./test.sh` yet. If tests are added:
+
+- `*Test.java` — deterministic, no network, no live model calls; safe to run.
+- `*IT.java` — live APIs; run only when the user asks and supplies credentials.
+
+Until `./test.sh` exists, use `timeout 600 ./mvnw.sh -q test -Dtest='*Test'`.
+
+## Models and dependencies
+
+- LangChain4j **1.18.0** (`langchain4j`, `langchain4j-open-ai`, `langchain4j-agentic` already on the classpath).
+- Chat model: OpenAI `gpt-5.4-mini` via `OPENAI_API_KEY`.
+- `langchain4j-agentic` is present so an agentic replacement can be written without a POM change. Do not pull in `langchain4j-agentic-patterns` or the agentic app's custom activation/scope stack unless the user asks.
+
+## Javadoc
+
+New doc comments (and substantial rewrites) are Markdown doc comments (JEP 467, `///`), not `/** ... */`.
+
+- `///` on every line, including blank separator lines.
+- Markdown, not HTML: `` `code` ``, `[Type#member()]`, `**bold**`, `-` bullets.
+- Block tags (`@param`, `@return`, `@throws`) say what the value means; do not restate the type.
+- Continuation lines of a block tag: indent by at most two spaces.
+
+## Style
+
+- Do not add README or other markdown the user did not ask for. This file is the exception.
+- Do not expand into REST, PicoCLI, reports, tools registries, or memory stores unless asked.
+- Match existing code: Lombok `@Slf4j`, virtual threads for `chat::read`, nested types in `Main` for AI surfaces.
