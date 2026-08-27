@@ -2,7 +2,7 @@
 
 A small terminal chat: each line you type is sent to a LangChain4j OpenAI service, and the reply is printed back.
 
-LangChain4j code lives in `src/main/java/pl/dykszak/ai/agent/Service.java`. That is the file to edit for prompts, tools, or an agentic solution. `AbstractAgent` in the same package provides the shared model and chat memory; `Main` and `Chat` are only the terminal loop.
+LangChain4j code lives in `src/main/java/pl/dykszak/ai/agent/`. On this branch `Main` runs `SequentialAgent`, a two-step agentic sequence; `Service` is the single-assistant version it grew from. `AbstractAgent` in the same package provides the shared model and chat memory; `Main` and `Chat` are only the terminal loop.
 
 ## Requirements
 
@@ -80,3 +80,23 @@ It serves JSON-RPC on `http://localhost:8081/mcp`, and `StreamableHttpMcpTranspo
 Both tools reach open-meteo, which is keyless, so no credentials travel through the model. `getWeather` returns current conditions **and** a daily forecast, in **Celsius**.
 
 The MCP tools are passed through untouched. Two sibling branches vary that against the hosted `open-weather` server they replaced: `training_mcp_with_logs` adds full logging of every tool offered, every call and every result, and `training_mcp_secure` keeps an API key out of the tool schema.
+
+## The agentic sequence
+
+`SequentialAgent` replaces the single assistant with a sequence built by `AgenticServices.sequenceBuilder`:
+
+| Step | Agent | Reads | Writes |
+| --- | --- | --- | --- |
+| 1 | `Responder` — the `Service` assistant, weather tools and chat memory included | `userMessage` | `draft` |
+| 2 | `UnitConverter` — no memory, no tools | `draft` | `response` |
+
+The local MCP server already answers in Celsius, so step 2 has nothing to do on a plain weather question — it earns its place on everything else the model answers from its own knowledge. It rewrites Kelvin, Fahrenheit, miles, feet, pounds and the rest into metric, and returns the text unchanged when everything is already metric.
+
+Both steps carry a system message and a short user message. The converter's rules — which units, how to round, what to leave alone — are the same on every turn, so they sit in its system message; its user message is only the command and the `draft` placeholder.
+
+A listener prints what each step produced, so the draft and the conversion are both visible above the reply:
+
+```
+respond - output: The Empire State Building is **1,250 feet** tall (to the tip).
+convert - output: The Empire State Building is **381 metres** tall (to the tip).
+```

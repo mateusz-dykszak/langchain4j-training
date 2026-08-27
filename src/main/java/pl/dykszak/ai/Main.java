@@ -2,7 +2,7 @@ package pl.dykszak.ai;
 
 import lombok.extern.slf4j.Slf4j;
 import pl.dykszak.ai.agent.AbstractAgent;
-import pl.dykszak.ai.agent.Service;
+import pl.dykszak.ai.agent.SequentialAgent;
 import pl.dykszak.ai.io.Chat;
 
 import java.util.concurrent.ExecutorService;
@@ -31,7 +31,7 @@ public class Main {
     }
 
     Main() {
-        this.agent = new Service();
+        this.agent = new SequentialAgent();
     }
 
     void run(String[] args) {

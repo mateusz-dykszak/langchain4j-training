@@ -27,7 +27,8 @@ src/main/java/pl/dykszak/ai/
 ├── Main.java                 # entry and chat loop — glue only
 ├── agent/
 │   ├── AbstractAgent.java    # shared model, memory, listener (protected for subclasses)
-│   └── Service.java          # Assistant AiServices implementation + weather MCP client (edit this)
+│   ├── Service.java          # Assistant AiServices implementation + weather MCP client
+│   └── SequentialAgent.java  # two-step agentic sequence, wired into Main (edit this)
 └── io/Chat.java              # JLine terminal: read lines, print replies and log lines
 src/main/resources/log4j2.xml
 run.sh                        # quiet package, load .env, run target/chat.jar
@@ -95,7 +96,8 @@ Until `./test.sh` exists, use `timeout 600 ./mvnw.sh -q test -Dtest='*Test'`.
 - Chat model: OpenAI `gpt-5.4-nano` via `OPENAI_API_KEY`.
 - `WeatherTools` has no `@Tool` methods left. Both tools — `findCoordinates` and `getWeather` — live in the `weather-mcp` server, and `weatherToolProvider()` returns an `McpToolProvider` over a `DefaultMcpClient` (`StreamableHttpMcpTransport` to `http://localhost:8081/mcp`); `AiServices` lists and calls that server's tools itself. `Service` wires only `.toolProvider(weatherTools.weatherToolProvider())`.
 - Both tools reach open-meteo, which needs no key, so nothing has to travel to the model any more. The `training_mcp_with_logs` and `training_mcp_secure` branches still show the hosted `open-weather` variant this replaced: full logging of every tool, call and result, and keeping an API key out of the tool schema — kept as a demonstration of the risks of an unknown MCP server.
-- `langchain4j-agentic` is present so an agentic replacement can be written without a POM change. Do not pull in `langchain4j-agentic-patterns` or the agentic app's custom activation/scope stack unless the user asks.
+- `langchain4j-agentic` (1.18.0-beta28 via the BOM) is used by `SequentialAgent`. Do not pull in `langchain4j-agentic-patterns` or the agentic app's custom activation/scope stack unless the user asks.
+- `SequentialAgent` is the branch's point: `AgenticServices.sequenceBuilder(Assistant.class)` runs `Responder` (the `Service` assistant, weather tools and all, writing `draft`) then `UnitConverter` (no memory, no tools, `draft` -> `response`). The local MCP server answers in Celsius, so the second step has nothing to do on a plain weather question; it earns its place on answers the model gives from its own knowledge. Chat memory sits on the responder, so history holds the draft rather than the converted reply — the conversion runs again each turn, so this is invisible to the user. Nested agent interfaces must be `public`: the agentic module invokes them reflectively from its own package.
 
 ## Javadoc
 
