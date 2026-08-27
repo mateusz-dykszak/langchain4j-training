@@ -10,6 +10,7 @@ public class Service extends AbstractAgent {
     public Service() {
         this.assistant = AiServices.builder(Assistant.class)
                 .chatModel(model)
+                .chatMemory(chatMemory)
                 .build();
     }
 
