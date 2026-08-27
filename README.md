@@ -24,7 +24,7 @@ OPENAI_API_KEY=sk-...
 OPENWEATHER_API_KEY=...
 ```
 
-`OPENWEATHER_API_KEY` is a free key from [openweathermap.org](https://home.openweathermap.org/api_keys). On this branch it **is** sent to the model: the MCP server asks for it as an ordinary tool argument, so `Service` puts it in the system message and the model passes it along. Use a throwaway key.
+`OPENWEATHER_API_KEY` is a free key from [openweathermap.org](https://home.openweathermap.org/api_keys). It is never sent to the model: `WeatherTools` hides it from the tool schema and injects it as the call goes out. Without it the chat and place lookups still work, but the weather step returns an error.
 
 `.env` is gitignored. If neither file exists, export the variable yourself before running.
 
@@ -68,8 +68,6 @@ Logs go to `log/app.log`, not the terminal.
 | `getweatherdata` | the MCP server itself | the hosted [`open-weather` MCP server](https://www.open-mcp.org/servers/open-weather), over streamable HTTP | yes |
 
 Only the first is written as a method. The second is the MCP server's own tool: `WeatherTools.weatherToolProvider()` hands it to `AiServices`, which lists and calls it like any other.
-
-This branch (`training_mcp_test`) passes the MCP tools through untouched, and logs every tool offered, every call and every result in full, so you can see exactly what the model is given. `training_mcp` is the same thing with the key kept out of the schema.
 
 The MCP server wraps OpenWeatherMap, which is why a key appears here and did not before — the old direct call used open-meteo, which is keyless. There is nothing to install: the server is hosted, so no local process is started.
 
