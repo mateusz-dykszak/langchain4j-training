@@ -2,6 +2,7 @@ package pl.dykszak.ai.agent;
 
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.SystemMessage;
+import pl.dykszak.ai.tools.WeatherTools;
 
 public class Service extends AbstractAgent {
 
@@ -11,6 +12,7 @@ public class Service extends AbstractAgent {
         this.assistant = AiServices.builder(Assistant.class)
                 .chatModel(model)
                 .chatMemory(chatMemory)
+                .tools(new WeatherTools())
                 .build();
     }
 
