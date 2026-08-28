@@ -2,7 +2,7 @@
 
 A small terminal chat: each line you type is sent to a LangChain4j OpenAI service, and the reply is printed back.
 
-LangChain4j code lives in `src/main/java/pl/dykszak/ai/agent/`. On this branch `Main` runs `SequentialAgent`, a two-step agentic sequence; `Service` is the single-assistant version it grew from. `AbstractAgent` in the same package provides the shared model and chat memory; `Main` and `Chat` are only the terminal loop.
+LangChain4j code lives in `src/main/java/pl/dykszak/ai/agent/`. On this branch `Main` runs `ConditionalAgent`, a last-minute trip planner that classifies your message and routes it to one of three agents; `SequentialAgent` is the two-step sequence it grew from, and `Service` the single assistant before that. `AbstractAgent` in the same package provides the shared model and chat memory; `Main` and `Chat` are only the terminal loop.
 
 ## Requirements
 
@@ -81,22 +81,47 @@ Both tools reach open-meteo, which is keyless, so no credentials travel through 
 
 The MCP tools are passed through untouched. Two sibling branches vary that against the hosted `open-weather` server they replaced: `training_mcp_with_logs` adds full logging of every tool offered, every call and every result, and `training_mcp_secure` keeps an API key out of the tool schema.
 
-## The agentic sequence
+## The trip planner
 
-`SequentialAgent` replaces the single assistant with a sequence built by `AgenticServices.sequenceBuilder`:
+`ConditionalAgent` is a last-minute trip advisor: it plans a trip of a few days that starts tomorrow, and nothing else. Every message first goes to a classifier, and an `AgenticServices.conditionalBuilder()` router sends it on from there.
+
+| `classification` | Branch | What it does |
+| --- | --- | --- |
+| `WRONG_TOPIC` | `TopicGuide` | Answers small talk in one line, then says formally what this service is for and asks for destinations or a kind of trip. Nothing off topic is ever answered on its merits. |
+| `MISSING_TARGETS` | `TargetPrompter` | Asks for at least an area or a type of trip — city break, beach, mountains — with options that fit the season and any public holiday near the start date. |
+| `OK` | `WeatherScout` → `UnitConverter` | Checks the weather and answers. |
+
+The `OK` branch is a sequence of its own:
 
 | Step | Agent | Reads | Writes |
 | --- | --- | --- | --- |
-| 1 | `Responder` — the `Service` assistant, weather tools and chat memory included | `userMessage` | `draft` |
+| 1 | `WeatherScout` — `currentDate` plus both MCP weather tools, chat memory included | `userMessage` | `draft` |
 | 2 | `UnitConverter` — no memory, no tools | `draft` | `response` |
 
-The local MCP server already answers in Celsius, so step 2 has nothing to do on a plain weather question — it earns its place on everything else the model answers from its own knowledge. It rewrites Kelvin, Fahrenheit, miles, feet, pounds and the rest into metric, and returns the text unchanged when everything is already metric.
+The scout uses the cities you named, or picks three to five itself when you only gave a criterion ("a beach trip starting tomorrow"), calls `findCoordinates` and `getWeather` for each, and recommends one. **If the forecasts are close it says exactly that — the weather will be fine in all of them — and picks no winner.** The converter then rewrites anything imperial into metric; open-meteo already answers in Celsius, so it usually has nothing to do here.
 
-Both steps carry a system message and a short user message. The converter's rules — which units, how to round, what to leave alone — are the same on every turn, so they sit in its system message; its user message is only the command and the `draft` placeholder.
+It has to be a nested sequence rather than two agents in one branch: every agent of a matching branch goes into one call, and a call holding several agents is dispatched **in parallel** — the converter would run beside the scout instead of after it.
 
-A listener prints what each step produced, so the draft and the conversion are both visible above the reply:
+`DateTools.currentDate` is the one local tool left in this project. The model cannot know what day it is, and the season, the holidays and the days the forecast has to cover all follow from that.
+
+Memory is split. The classifier keeps its own, holding your lines and the labels it produced, so a bare `Spain` after "which area?" still classifies as `OK`. The three answering agents share one memory — the conversation you see. `/clear` empties both.
+
+A listener prints what each agent produced, so the routing is visible above the reply:
 
 ```
-respond - output: The Empire State Building is **1,250 feet** tall (to the tip).
-convert - output: The Empire State Building is **381 metres** tall (to the tip).
+classify - output: MISSING_TARGETS
+askForTargets - output: Great — since you're leaving tomorrow (Sat 29 Aug 2026) for 3 days, would you prefer a ...
 ```
+
+```
+classify - output: OK
+date - currentDate: Today is Friday, 2026-08-28. A trip starting the next day starts on Saturday, 2026-08-29.
+pickDestination - output: **Barcelona:** 29/08-31/08: ~28.7-30 °C highs, 0 mm rain. **Nice:** ...
+convert - output: **Barcelona:** 29/08-31/08: ~28.7-30 °C highs, 0 mm rain. **Nice:** ...
+```
+
+The `OK` branch needs the weather MCP server up — see [Weather](#weather). The other two branches do not touch it.
+
+## The agentic sequence it grew from
+
+`SequentialAgent` (on this branch, no longer wired into `Main`) is the same idea with no routing: a sequence built by `AgenticServices.sequenceBuilder` that runs `Responder` — the `Service` assistant, weather tools and chat memory included, writing `draft` — into the same `UnitConverter`. Both steps carry a system message with the rules and a short user message with only the command and the placeholder they read.
